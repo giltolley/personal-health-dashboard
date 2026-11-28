@@ -40,12 +40,31 @@ jobs:
           if-no-files-found: error
           retention-days: 30
           compression-level: 0
+      # The artifact can take a few seconds to become visible after upload.
       - name: Download the stored artifact for verification
+        id: download
+        continue-on-error: true
         uses: actions/download-artifact@v8
-        with:
+        with: &download_options
           artifact-ids: ${{ steps.upload.outputs.artifact-id }}
           path: ${{ runner.temp }}/downloaded-backup
           digest-mismatch: error
+      - name: Wait before retrying the artifact download
+        if: steps.download.outcome == 'failure'
+        run: sleep 10
+      - name: Retry the artifact download
+        id: download_retry
+        if: steps.download.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with: *download_options
+      - name: Wait before the final artifact download attempt
+        if: steps.download_retry.outcome == 'failure'
+        run: sleep 30
+      - name: Download the artifact one final time
+        if: steps.download_retry.outcome == 'failure'
+        uses: actions/download-artifact@v8
+        with: *download_options
       - name: Verify encrypted bytes after download
         run: python backup_artifact.py --verify-file "$RUNNER_TEMP/downloaded-backup/dashboard.health-backup.enc"
         env:
